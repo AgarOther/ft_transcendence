@@ -1,0 +1,132 @@
+import { fastify, log } from '../shared/fastify.js';
+import * as Tournament from './tournament.js'
+import * as Utils from './utils.js';
+
+fastify.get('/get', async (request, reply) => {
+    const { id } = request.query;
+    if (typeof id === 'undefined' || isNaN(Number(id)))
+        return reply.status(400).send({ error: 'Missing or invalid id.' });
+    const tournament = Tournament.getTournament(id);
+    reply.status(200).send(Utils.readTournament(tournament));
+});
+
+fastify.get('/playerInTournament', async (request, reply) => {
+    const { name } = request.query;
+    if (!name || typeof name !== 'string')
+        return reply.status(400).send({ error: 'Missing or invalid player name.' });
+    const tournament = Tournament.findTournamentWithPlayer(name);
+    return reply.status(200).send({ tournament });
+});
+
+fastify.post('/create', async (request, reply) => {
+    if (!request.body || typeof request.body.name !== 'string')
+        return reply.status(400).send({ error: 'Missing or invalid name.' });
+    const name = request.body.name;
+
+    const tournament = await Tournament.createTournament(name);
+    return reply.send(tournament);
+
+});
+
+fastify.post('/leave', async (request, reply) => {
+    if (!request.body || typeof request.body.name !== 'string')
+        return reply.status(400).send({ error: 'Missing or invalid name.' });
+    const name = request.body.name;
+
+    Tournament.leaveTournament(name);
+    return reply.status(200).send();
+
+});
+
+fastify.post('/join', async (request, reply) => {
+    if (!request.body || typeof request.body.name !== 'string')
+        return reply.status(400).send({ error: 'Missing or invalid name.' });
+    const name = request.body.name;
+
+    Utils.checkPlayerName(name);
+    const tournament = await Tournament.joinTournament(name);
+    reply.status(200).send(tournament);
+});
+
+fastify.post('/raw', async (request, reply) => {
+
+    Tournament.addRawTournament(request.body.tournament);
+    reply.status(200).send("OK");
+
+});
+
+fastify.post('/advance', async (request, reply) => {
+    if (!request.body || typeof request.body.id !== 'number')
+    {
+        reply.status(400).send({ error: 'Missing or invalid id.' });
+        return;
+    }
+    const tournament = Tournament.TOURNAMENT_LIST[request.body.id];
+    if (!tournament)
+    {
+        reply.status(400).send({error: `ID ${request.body.id} is invalid.`});
+        return;
+    }
+    const newTournament = await Tournament.advanceToNextRound(request.body.id);
+    reply.status(200).send(Utils.readRound(newTournament));
+});
+
+fastify.get('/winner', async (request, reply) => {
+    const { id } = request.query;
+    if (typeof id === 'undefined' || isNaN(Number(id)))
+        return reply.status(400).send({ error: 'Missing or invalid id.' });
+    const winner = Tournament.getWinner(id);
+    reply.status(200).send({name: winner.name, score: winner.score});
+});
+
+fastify.get('/round', async (request, reply) => {
+    const { id } = request.query;
+    if (typeof id === 'undefined' || isNaN(Number(id)))
+        return reply.status(400).send({ error: 'Missing or invalid id.' });
+    const round = Tournament.getCurrentRound(id);
+    reply.status(200).send(Utils.readRound(round));
+});
+
+fastify.post('/playerscores', async (request, reply) => {
+    if (!request.body?.players)
+        return reply.status(400).send({ error: 'Missing or invalid players.' });
+
+    const players = request.body.players;
+
+    if (!Array.isArray(players) || players.length !== 2)
+        return reply.status(400).send({ error: 'Missing or invalid players.' });
+
+    for (const player of players) {
+    if (!player.name || typeof player.score !== 'number') {
+        return reply.status(400).send({ error: 'Invalid player data.' });
+    }
+}
+    try {
+        await Tournament.updatePlayerScores(players);
+        reply.status(200).send({ message: 'Score updated successfully!' });
+    } catch (error) {
+        if (error.message.includes('not found')) {
+            reply.status(404).send({ error: error.message });
+        } else {
+            reply.status(500).send({ error: 'Internal server error' });
+        }
+    }
+});
+
+
+fastify.get('/getAllTournaments', async (request, reply) => {
+    try 
+    {
+        const tournaments = await Tournament.getAllTournamentsInDB(); // appel du backend database
+        
+        if (!tournaments) // si pas de tournois -> Retourne tab vide
+            return reply.status(200).send([]); 
+            
+        reply.status(200).send(tournaments); // Envoie la liste des tournois
+    } 
+    catch (error) {
+        console.error('Erreur getAllTournaments:', error);
+        reply.status(500).send({ error: 'Error while fetching tournaments' });
+    }
+});
+
